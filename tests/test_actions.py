@@ -56,6 +56,16 @@ class ActionTests(unittest.TestCase):
             self.setup_tools(build_number=True)
         self.assertFalse((self.workspace / "other").exists())
 
+    def test_upload_waits_and_does_not_override_encryption_by_default(self):
+        metadata = (ROOT / "actions/publish-testflight/action.yml").read_text()
+        inputs, steps = metadata.split("\nruns:", 1)
+        encryption = inputs.split("  uses-non-exempt-encryption:", 1)[1].split("  allow-dispatch:", 1)[0]
+        self.assertIn("default: ''", encryption)
+        self.assertIn("uses-non-exempt-encryption: ${{ inputs.uses-non-exempt-encryption }}", steps)
+        self.assertIn("wait-for-processing: 'true'", steps)
+        self.assertIn("backend: appstore-api", steps)
+        self.assertIn("release-notes: ${{ inputs.release-notes }}", steps)
+
     def test_publish_event_and_branch(self):
         for event, ref, manual, allowed in (
             ("push", "refs/heads/master", False, True),
