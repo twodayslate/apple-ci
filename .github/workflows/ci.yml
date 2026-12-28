@@ -1,0 +1,42 @@
+name: Apple CI tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  lint:
+    uses: ./.github/workflows/validate.yml
+  tests:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run isolated fixtures
+        run: python3 -B -m unittest discover -s tests -v
+      - name: Test composite installation
+        run: echo '{"queue":true,"simulators":"guarded","signing":"command","archive":true}' > .github/apple-ci.json
+      - uses: ./actions/setup
+      - name: Verify helpers
+        run: |
+          test -x .github/scripts/ci-heavy.sh
+          test -f Scripts/CI/simulator_mutation.py
+          test -f Scripts/CI/signing_keychain.py
+          bash -n Scripts/CI/build-testflight.sh
+      - uses: ./actions/build-number
+        id: build
+      - name: Verify build number
+        env:
+          NUMBER: ${{ steps.build.outputs.build_number }}
+        run: test "$NUMBER" = "$(date -u +%Y).$GITHUB_RUN_NUMBER"
+      - name: Verify action metadata and shell
+        if: runner.os == 'Linux'
+        run: |
+          ruby -ryaml -e 'ARGV.each { |p| YAML.load_file(p).fetch("runs").fetch("steps") }' actions/*/action.yml
+          shellcheck actions/*/*.sh tools/*.sh

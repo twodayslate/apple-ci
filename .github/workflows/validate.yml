@@ -1,0 +1,39 @@
+name: Validate Apple CI
+on:
+  workflow_call:
+    inputs:
+      check-export:
+        description: Parse the caller's TestFlight export options
+        type: boolean
+        default: false
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Workflow validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint workflows and embedded scripts
+        run: |
+          # actionlint 1.7.12 predates concurrency.queue (rhysd/actionlint#657).
+          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color \
+            -ignore '^unexpected key "queue" for "concurrency" section\.'
+      - name: Verify a single immutable apple-ci revision
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          refs = set()
+          for file in Path(".github/workflows").glob("*.y*ml"):
+              refs.update(re.findall(r"(?m)^\s*(?:- )?uses:\s+twodayslate/apple-ci/[^@\s]+@(\S+)", file.read_text()))
+          if len(refs) > 1 or any(not re.fullmatch("[a-f0-9]{40}", ref) for ref in refs):
+              raise SystemExit("Keep all apple-ci actions and workflows pinned to the same full SHA.")
+          PY
+      - name: Validate export options
+        if: inputs.check-export
+        run: python3 -c 'import plistlib; plistlib.load(open("Configuration/TestFlightExportOptions.plist", "rb"))'

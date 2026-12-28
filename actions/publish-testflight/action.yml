@@ -1,0 +1,50 @@
+name: Publish an iOS build to TestFlight
+description: Check the caller event and branch, then submit an IPA and wait for processing.
+inputs:
+  app-path:
+    description: Signed IPA
+    required: true
+  issuer-id:
+    description: App Store Connect issuer ID
+    required: true
+  api-key-id:
+    description: App Store Connect key ID
+    required: true
+  api-private-key:
+    description: App Store Connect private key
+    required: true
+  release-notes:
+    description: TestFlight What to Test text
+    required: true
+  groups:
+    description: Optional beta groups
+    default: ''
+  uses-non-exempt-encryption:
+    description: Omit when the IPA already declares compliance
+    default: ''
+  allow-dispatch:
+    description: Caller explicitly permits a manual release from the default branch
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Check release event
+      shell: bash
+      env:
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        ALLOW_DISPATCH: ${{ inputs.allow-dispatch }}
+      run: bash "$GITHUB_ACTION_PATH/guard.sh"
+    - name: Submit IPA
+      uses: Apple-Actions/upload-testflight-build@665328adbecbc3ad929d3da710696d928b8a7ba9 # v5
+      env:
+        HOME: ${{ runner.temp }}/apple-upload-${{ github.run_id }}-${{ github.run_attempt }}
+      with:
+        app-path: ${{ inputs.app-path }}
+        issuer-id: ${{ inputs.issuer-id }}
+        api-key-id: ${{ inputs.api-key-id }}
+        api-private-key: ${{ inputs.api-private-key }}
+        release-notes: ${{ inputs.release-notes }}
+        groups: ${{ inputs.groups }}
+        uses-non-exempt-encryption: ${{ inputs.uses-non-exempt-encryption }}
+        wait-for-processing: 'true'
+        backend: appstore-api

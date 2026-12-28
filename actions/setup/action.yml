@@ -1,0 +1,7 @@
+name: Install Apple CI helpers
+description: Install only the tools requested by the caller's .github/apple-ci.json.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python3 -B "$GITHUB_ACTION_PATH/../../install.py"

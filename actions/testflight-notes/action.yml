@@ -1,0 +1,27 @@
+name: TestFlight notes
+description: Find the last successful upload and list the subsequent commit IDs.
+inputs:
+  release-branch:
+    description: Branch whose successful uploads establish release history
+    default: ${{ github.event.repository.default_branch }}
+  queued-uploads:
+    description: Resolve historical manual runs only from pinned queue titles
+    default: 'false'
+  require-changes:
+    description: Fail when no new commits exist since the last upload
+    default: 'false'
+outputs:
+  notes:
+    description: Bounded What to Test text
+    value: ${{ steps.history.outputs.notes }}
+runs:
+  using: composite
+  steps:
+    - id: history
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        RELEASE_BRANCH: ${{ inputs.release-branch }}
+        QUEUED_UPLOADS: ${{ inputs.queued-uploads }}
+        REQUIRE_CHANGES: ${{ inputs.require-changes }}
+      run: python3 -B "$GITHUB_ACTION_PATH/../../tools/testflight_notes.py"

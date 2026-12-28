@@ -1,0 +1,18 @@
+name: Apple build number
+description: Use the UTC year and caller workflow run number.
+inputs:
+  check-store:
+    description: Require a newer build than the latest processed or pending iOS build using asc
+    default: 'false'
+outputs:
+  build_number:
+    description: UTC year followed by a dot and GITHUB_RUN_NUMBER
+    value: ${{ steps.number.outputs.build_number }}
+runs:
+  using: composite
+  steps:
+    - id: number
+      shell: bash
+      env:
+        CHECK_STORE: ${{ inputs.check-store }}
+      run: python3 -B "$GITHUB_ACTION_PATH/../../tools/testflight_build.py"

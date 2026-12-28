@@ -1,0 +1,25 @@
+name: Select Xcode
+description: Pin Xcode for this job without changing the system developer directory.
+inputs:
+  version:
+    description: Expected Xcode version
+    required: true
+  developer-dir:
+    description: Preferred Contents/Developer directory
+    default: ''
+  platforms:
+    description: Space-separated optional iOS and watchOS device SDKs
+    default: ''
+  metal:
+    description: Install and verify the Metal toolchain
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        EXPECTED_XCODE: ${{ inputs.version }}
+        PREFERRED_DEVELOPER: ${{ inputs.developer-dir }}
+        PLATFORMS: ${{ inputs.platforms }}
+        INSTALL_METAL: ${{ inputs.metal }}
+      run: bash "$GITHUB_ACTION_PATH/select.sh"
