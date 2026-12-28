@@ -5,7 +5,7 @@ v="${EXPECTED_XCODE:?Specify an Xcode version}"
 selected=
 for dev in "${PREFERRED_DEVELOPER:-}" "${DEVELOPER_DIR:-}" \
     /Applications/Xcode{_,-}"$v"{,.0}.app/Contents/Developer /Applications/Xcode.app/Contents/Developer; do
-    [[ -x "$dev/usr/bin/xcodebuild" && "$dev" != *$'\n'* && "$dev" != *$'\r'* ]] || continue
+    [[ -n $dev && -x "$dev/usr/bin/xcodebuild" && "$dev" != *$'\n'* && "$dev" != *$'\r'* ]] || continue
     if version=$(DEVELOPER_DIR="$dev" "$dev/usr/bin/xcodebuild" -version) &&
         [[ ${version%%$'\n'*} == "Xcode $v" ]]; then
         selected=$dev

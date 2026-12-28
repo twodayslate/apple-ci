@@ -20,6 +20,20 @@ jobs:
           persist-credentials: false
       - name: Run isolated fixtures
         run: python3 -B -m unittest discover -s tests -v
+      - name: Read installed Xcode version
+        if: runner.os == 'macOS'
+        id: installed
+        run: |
+          version=$(xcodebuild -version | awk 'NR == 1 { print $2 }')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Verify toolchain discovery with no preferred path
+        if: runner.os == 'macOS'
+        uses: ./actions/setup-xcode
+        with:
+          version: ${{ steps.installed.outputs.version }}
+      - name: Check selected tools in a subsequent step
+        if: runner.os == 'macOS'
+        run: test "$(command -v xcodebuild)" = "$DEVELOPER_DIR/usr/bin/xcodebuild"
       - name: Test composite installation
         run: echo '{"queue":true,"simulators":"guarded","signing":"command","archive":true}' > .github/apple-ci.json
       - uses: ./actions/setup
