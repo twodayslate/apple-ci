@@ -1,6 +1,6 @@
 """Validate staged App Store profiles, archive, export and verify an iOS IPA."""
 from contextlib import ExitStack, nullcontext
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -98,14 +98,18 @@ def select_profiles(config):
         for source, profile in available:
             rights = profile.get("Entitlements", {})
             if (profile.get("Name") == name and team in profile.get("TeamIdentifier", [])
-                    and rights.get("application-identifier") == f"{team}.{bundle}"):
+                    and any(rights.get("application-identifier") == f"{prefix}.{bundle}"
+                            for prefix in profile.get("ApplicationIdentifierPrefix", []))):
                 matches.setdefault(str(uuid.UUID(profile["UUID"])), (source, profile))
         if len(matches) != 1:
             raise ValueError(f"Expected one App Store profile named '{name}' for {bundle}; found {len(matches)}")
         source, profile = next(iter(matches.values()))
         rights = profile["Entitlements"]
         expiry = profile.get("ExpirationDate")
-        if (not isinstance(expiry, datetime) or expiry <= datetime.now(expiry.tzinfo)
+        # plistlib's default naive dates represent UTC, independent of runner time.
+        if isinstance(expiry, datetime) and expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        if (not isinstance(expiry, datetime) or expiry <= datetime.now(timezone.utc)
                 or rights.get("get-task-allow", False) or "ProvisionedDevices" in profile
                 or profile.get("ProvisionsAllDevices", False)):
             raise ValueError(f"Profile is expired or is not an App Store distribution profile for {bundle}")

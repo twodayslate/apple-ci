@@ -1,10 +1,11 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import importlib.util
 import json
 import os
 from pathlib import Path
 import plistlib
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import uuid
@@ -59,7 +60,8 @@ class ArchiveTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(plistlib.dumps(dict(
             UUID=identifier.upper(), Name=name, TeamIdentifier=["TEAM"],
-            ExpirationDate=datetime.now() + timedelta(days=30),
+            ApplicationIdentifierPrefix=["TEAM"],
+            ExpirationDate=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=30),
             Entitlements={"application-identifier": "TEAM." + bundle,
                           "com.apple.security.application-groups": ["group.example"]},
         )))
@@ -122,6 +124,46 @@ class ArchiveTests(unittest.TestCase):
         config = archive.configuration(os.environ)
         self.assertEqual(config["workspace"], "App.xcworkspace")
         self.assertFalse(config["locked"])
+
+    def test_app_id_prefix_can_differ_from_team_id(self):
+        for bundle in self.profiles:
+            self.change_profile(bundle, lambda p: p.update(
+                ApplicationIdentifierPrefix=["OLDPREFIX1"],
+                Entitlements=dict(p["Entitlements"], **{
+                    "application-identifier": "OLDPREFIX1." + bundle,
+                }),
+            ))
+        self.assertEqual(len(archive.select_profiles(archive.configuration(os.environ))), 2)
+
+    def test_app_id_must_match_a_declared_prefix_and_bundle(self):
+        original = self.sources[self.bundle].read_bytes()
+        edits = [lambda p: p.pop("ApplicationIdentifierPrefix"),
+                 lambda p: p.update(ApplicationIdentifierPrefix=["OTHER"]),
+                 lambda p: p["Entitlements"].update({"application-identifier": "TEAM.other"})]
+        for edit in edits:
+            with self.subTest(edit=edit):
+                self.change_profile(self.bundle, edit)
+                with self.assertRaisesRegex(ValueError, "found 0"):
+                    archive.select_profiles(archive.configuration(os.environ))
+                self.sources[self.bundle].write_bytes(original)
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "Requires time.tzset")
+    def test_expiry_uses_utc_in_eastern_and_western_timezones(self):
+        try:
+            for zone in ("Pacific/Honolulu", "Asia/Tokyo"):
+                for hours in (-1, 1):
+                    with self.subTest(zone=zone, hours=hours), patch.dict(os.environ, TZ=zone):
+                        time.tzset()
+                        expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=hours)
+                        self.change_profile(self.bundle, lambda p: p.update(ExpirationDate=expiry))
+                        config = archive.configuration(os.environ)
+                        if hours < 0:
+                            with self.assertRaisesRegex(ValueError, "expired"):
+                                archive.select_profiles(config)
+                        else:
+                            self.assertEqual(len(archive.select_profiles(config)), 2)
+        finally:
+            time.tzset()
 
     def test_ambiguous_missing_wrong_team_expired_and_development_profiles_fail(self):
         original = self.sources[self.bundle].read_bytes()
