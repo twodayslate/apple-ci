@@ -33,6 +33,13 @@ def supervisor(phase):
         command = ["/usr/bin/security", *arguments]
         if command[1] == "create-keychain":
             Path(command[-1]).touch()
+        if command[1] == "delete-keychain":
+            if phase == "archive":
+                try:
+                    os.kill(int(Path("ready").read_text()), 0)
+                except ProcessLookupError:
+                    Path("reaped-before-cleanup").touch()
+            Path(command[-1]).unlink()
         if command[1] == "list-keychains" and "-s" in command:
             search[:] = command[command.index("-s") + 1:]
             if phase == ("install" if search else "cleanup"):
@@ -43,7 +50,9 @@ def supervisor(phase):
     with Path(SLOT).open("a") as slot, patch.object(subprocess, "run", simulate):
         fcntl.flock(slot, fcntl.LOCK_EX)
         os.dup2(slot.fileno(), 19)
-        signing.run_signed(["/usr/bin/true"], os.environ)
+        command = [sys.executable, "-B", __file__, "archive-child"] if phase == "archive" else ["/usr/bin/true"]
+        with patch.object(sys, "argv", [__file__, "--", *command]):
+            signing.main()
 
 
 class SigningSubprocessTests(unittest.TestCase):
@@ -236,6 +245,36 @@ elif op == "list-keychains":
                         proc.kill()
                         proc.wait(timeout=5)
 
+    def test_cancel_drains_stubborn_build_before_retiring_keychain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            (home / SLOT).parent.mkdir(parents=True)
+            env = dict(HOME=str(home), RUNNER_TEMP=str(home), PATH=os.environ["PATH"],
+                       HEAVY_SLOT_HELD="1", APPSTORE_CERTIFICATES_FILE_BASE64="Zg==",
+                       APPSTORE_CERTIFICATES_PASSWORD="fixture")
+            proc = subprocess.Popen([sys.executable, "-B", Path(__file__).resolve(), "archive"],
+                                    env=env, cwd=home, start_new_session=True)
+            try:
+                deadline = time.monotonic() + 60
+                while not (home / "ready").exists():
+                    self.assertIsNone(proc.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.02)
+                for name in (SIGNING, SLOT):
+                    with (home / name).open() as lock, self.assertRaises(BlockingIOError):
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                proc.send_signal(signal.SIGTERM)
+                self.assertEqual(proc.wait(timeout=10), 130)
+                self.assertTrue((home / "reaped-before-cleanup").exists())
+                self.assertFalse(list(home.glob("ci-signing-*")))
+                for name in (SIGNING, SLOT):
+                    with (home / name).open() as lock:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+
     def test_search_list_write_keeps_both_locks_after_supervisor_crash(self):
         for phase in ("install", "cleanup"):
             with self.subTest(phase=phase), tempfile.TemporaryDirectory() as tmp:
@@ -281,7 +320,16 @@ if __name__ == "__main__":
         deadline = time.monotonic() + 15
         while not Path("finish").exists() and time.monotonic() < deadline:
             time.sleep(.02)
-    elif sys.argv[1:] in (["install"], ["cleanup"]):
-        supervisor(sys.argv[1])
+    elif sys.argv[1:] == ["archive-child"]:
+        assert not any(name.startswith("APPSTORE_CERTIFICATES_") for name in os.environ)
+        assert os.path.samestat(os.fstat(19), Path(SLOT).stat())
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        Path("ready").write_text(str(os.getpid()))
+        time.sleep(20)
+    elif sys.argv[1:] in (["install"], ["cleanup"], ["archive"]):
+        try:
+            supervisor(sys.argv[1])
+        except KeyboardInterrupt:
+            sys.exit(130)
     else:
         unittest.main()

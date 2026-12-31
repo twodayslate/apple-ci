@@ -287,7 +287,7 @@ def run_command(command, environment, lock_fds):
 SIGNING_MODE = "command"
 
 
-def run_signed(command, environment):
+def run_signed(command, environment, archive=False):
     print("Waiting for the shared runner's signing lock.", flush=True)
     with signing_lock() as signing_fd, watch_cancellation():
         lock_fds = (signing_fd,)
@@ -303,7 +303,18 @@ def run_signed(command, environment):
             child_environment.pop("APPSTORE_CERTIFICATES_FILE_BASE64", None)
             child_environment.pop("APPSTORE_CERTIFICATES_PASSWORD", None)
             child_environment["CI_SIGNING_KEYCHAIN"] = str(directory / "distribution.keychain-db")
-            if SIGNING_MODE == "python":
+            if archive:
+                import archive_testflight
+                log = Path(".build/testflight-archive.log").resolve()
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text("")
+                def archive_command(args):
+                    run_command(["bash", "-o", "pipefail", "-c",
+                                 'log=$1; shift; "$@" 2>&1 | tee -a "$log"',
+                                 "apple-ci-archive", str(log), *args], child_environment, lock_fds)
+                archive_testflight.build(directory / "distribution.keychain-db",
+                                         archive_command, defer_interruptions)
+            elif SIGNING_MODE == "python":
                 # Keep app-specific profile handling in the caller.
                 import testflight
                 testflight.build(directory / "distribution.keychain-db",
@@ -318,7 +329,8 @@ def interrupt(_signal, _frame):
 
 def main():
     command = []
-    if SIGNING_MODE != "python":
+    archive = sys.argv[1:] == ["--archive"]
+    if SIGNING_MODE != "python" and not archive:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("command", nargs=argparse.REMAINDER)
         command = parser.parse_args().command
@@ -326,7 +338,7 @@ def main():
             command = command[1:]
         if not command:
             parser.error("Provide the archive/export command after --")
-    elif os.environ.get("HEAVY_SLOT_HELD") != "1":
+    elif SIGNING_MODE == "python" and not archive and os.environ.get("HEAVY_SLOT_HELD") != "1":
         raise RuntimeError("Expected the shared Satellites heavy slot")
     # Background shell launches can inherit SIG_IGN for SIGINT.
     for sig in CANCELLATION_SIGNALS:
@@ -338,7 +350,7 @@ def main():
     if SIGNING_MODE == "developer-id":
         environment["APPSTORE_CERTIFICATES_FILE_BASE64"] = environment.pop("DEV_ID_CERT_P12")
         environment["APPSTORE_CERTIFICATES_PASSWORD"] = environment.pop("DEV_ID_CERT_PASSWORD")
-    run_signed(command, environment)
+    run_signed(command, environment, archive=archive)
 
 
 if __name__ == "__main__":
