@@ -13,9 +13,21 @@ Pin every reference in a caller to the same full release commit, with a version 
 | `actions/setup` | After checkout, install the tools selected by `.github/apple-ci.json`. No credentials or network required. |
 | `actions/build-number` | Returns `build_number` as UTC year and GitHub run number. Set `check-store: true` with authenticated `asc` and `APPSTORE_APP_ID` to reject stale or duplicate builds. The local CLI also supports `--amore` for integer-only releases. |
 | `actions/testflight-notes` | Returns `notes` and writes complete and bounded text files under `results/testflight-release-notes`. Requires full checkout history and read access to actions and contents. |
+| `actions/download-profiles` | Stage one bundle's active App Store profiles in an isolated temporary home. Returns `directory`; call once for each app, extension or Watch bundle. |
+| `actions/archive-testflight` | Validate staged profiles, acquire the signing lock, import a temporary certificate, archive/export and return a verified `ipa-path`. Optionally acquires the shared heavy slot. |
 | `actions/publish-testflight` | Submit an IPA on a default-branch push. Manual uploads require explicit `allow-dispatch`. Pass only the named App Store Connect inputs to this step. |
 
 Keep triggers, machines, environment protection, app schemas, provisioning profiles, schemes and credentials in the calling repositories. Use a dedicated publishing job gated on a default-branch push or an intentionally enabled manual dispatch. PRs must never receive signing or upload credentials.
+
+### Signing and archiving
+
+Use `download-profiles` for each bundle ID with `issuer-id`, `api-key-id` and `api-private-key`. Pass all its `directory` outputs as newline-separated `profile-directories` to `archive-testflight`. The archive action accepts exactly one `project` or `workspace`, a `scheme`, `build-number`, `certificates-base64` and `certificates-password`. It reads the caller's `Configuration/TestFlightExportOptions.plist` and `Configuration/TestFlightSigning.xcconfig` by default. Export options must name every app/extension profile, the team, manual App Store signing and `manageAppVersionAndBuildNumber: false`.
+
+The shared code accepts both legacy and current download locations, matches UUIDs without depending on filename casing, and validates profile team, bundle ID, expiry and distribution type. Optional `required-app-groups` is a JSON mapping of bundle IDs to App Group arrays. `profile-overrides` maps bundle IDs to environment-selected profile names; `profile-settings` maps bundle IDs to caller-defined xcconfig variables. App-specific configuration stays in the caller.
+
+`queue` defaults to `true` for shared Satellites runners; use `'false'` on a dedicated runner. The signing lock is always held through profile installation, archive/export and cleanup. Cancellation drains the build process group before retiring profiles and the keychain; existing owner profiles and keychains are preserved. `jobs` defaults to 2, `locked-packages` to `'false'`, and `allow-dispatch` to `'false'`. Set `locked-packages: 'true'` for a resolved-only package build. Optionally verify the exported app's `uses-non-exempt-encryption` declaration without writing it to App Store Connect.
+
+The action verifies the app, extensions and Watch bundle versions before returning `ipa-path`. Archives and IPA files remain under a unique `RUNNER_TEMP/apple-ci-archive-*` directory for the following upload step. Build output is also saved to `.build/testflight-archive.log`. Pass the resulting `ipa-path` as `app-path` to `publish-testflight` or an existing App Store Connect CLI upload. Keep the upload step name stable for release history.
 
 ### Release history
 

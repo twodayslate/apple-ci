@@ -1,0 +1,38 @@
+name: Download isolated App Store profiles
+description: Download one bundle's active App Store profiles into a job-owned staging directory.
+inputs:
+  bundle-id:
+    description: Exact bundle identifier of the app or extension
+    required: true
+  issuer-id:
+    description: App Store Connect issuer ID
+    required: true
+  api-key-id:
+    description: App Store Connect key ID
+    required: true
+  api-private-key:
+    description: App Store Connect private key
+    required: true
+outputs:
+  directory:
+    description: Isolated staging home; pass to archive-testflight's profile-directories
+    value: ${{ steps.staging.outputs.directory }}
+runs:
+  using: composite
+  steps:
+    - name: Create isolated profile staging
+      id: staging
+      shell: bash
+      run: |
+        directory=$(mktemp -d "${RUNNER_TEMP:?}/apple-ci-profiles.XXXXXX")
+        echo "directory=$directory" >> "$GITHUB_OUTPUT"
+    - name: Download active App Store profiles
+      uses: Apple-Actions/download-provisioning-profiles@233aa54e59082c0e8a8cf8b0b02c72dea2422ef9 # v7.1.0
+      env:
+        HOME: ${{ steps.staging.outputs.directory }}
+      with:
+        bundle-id: ${{ inputs.bundle-id }}
+        profile-type: IOS_APP_STORE
+        issuer-id: ${{ inputs.issuer-id }}
+        api-key-id: ${{ inputs.api-key-id }}
+        api-private-key: ${{ inputs.api-private-key }}

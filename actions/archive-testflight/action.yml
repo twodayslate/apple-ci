@@ -1,0 +1,88 @@
+name: Archive and export a signed iOS app
+description: Validate staged profiles and create a verified IPA with a temporary signing keychain.
+inputs:
+  project:
+    description: Xcode project (provide exactly one of project or workspace)
+    default: ''
+  workspace:
+    description: Xcode workspace
+    default: ''
+  scheme:
+    description: Shared scheme to archive
+    required: true
+  build-number:
+    description: CFBundleVersion for the app and its extensions
+    required: true
+  export-options:
+    description: Caller-owned manual App Store export options
+    default: Configuration/TestFlightExportOptions.plist
+  signing-config:
+    description: Caller-owned target-scoped signing xcconfig
+    default: Configuration/TestFlightSigning.xcconfig
+  profile-directories:
+    description: Newline-separated directory outputs from download-profiles
+    required: true
+  profile-overrides:
+    description: Optional JSON mapping of bundle IDs to profile names (empty values use export options)
+    default: '{}'
+  profile-settings:
+    description: Optional JSON mapping of bundle IDs to xcconfig profile variable names
+    default: '{}'
+  required-app-groups:
+    description: Optional JSON mapping of bundle IDs to required App Group arrays
+    default: '{}'
+  uses-non-exempt-encryption:
+    description: Optionally verify the exported app's encryption declaration
+    default: ''
+  locked-packages:
+    description: Resolve packages only from Package.resolved
+    default: 'false'
+  jobs:
+    description: Maximum parallel Xcode build jobs
+    default: '2'
+  queue:
+    description: Acquire the shared Satellites heavy slot (false for a dedicated runner)
+    default: 'true'
+  allow-dispatch:
+    description: Caller explicitly permits a manual release from the default branch
+    default: 'false'
+  certificates-base64:
+    description: Base64-encoded distribution certificate PKCS12
+    required: true
+  certificates-password:
+    description: Distribution certificate password
+    required: true
+outputs:
+  ipa-path:
+    description: Absolute path to the verified signed IPA
+    value: ${{ steps.archive.outputs.ipa-path }}
+runs:
+  using: composite
+  steps:
+    - name: Check release event
+      shell: bash
+      env:
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        ALLOW_DISPATCH: ${{ inputs.allow-dispatch }}
+      run: bash "$GITHUB_ACTION_PATH/../publish-testflight/guard.sh"
+    - name: Archive and export with isolated signing resources
+      id: archive
+      shell: bash
+      env:
+        APPLE_CI_PROJECT: ${{ inputs.project }}
+        APPLE_CI_WORKSPACE: ${{ inputs.workspace }}
+        APPLE_CI_SCHEME: ${{ inputs.scheme }}
+        APPLE_CI_BUILD_NUMBER: ${{ inputs.build-number }}
+        APPLE_CI_EXPORT_OPTIONS: ${{ inputs.export-options }}
+        APPLE_CI_SIGNING_CONFIG: ${{ inputs.signing-config }}
+        APPLE_CI_PROFILE_DIRECTORIES: ${{ inputs.profile-directories }}
+        APPLE_CI_PROFILE_OVERRIDES: ${{ inputs.profile-overrides }}
+        APPLE_CI_PROFILE_SETTINGS: ${{ inputs.profile-settings }}
+        APPLE_CI_REQUIRED_APP_GROUPS: ${{ inputs.required-app-groups }}
+        APPLE_CI_ENCRYPTION: ${{ inputs.uses-non-exempt-encryption }}
+        APPLE_CI_LOCKED_PACKAGES: ${{ inputs.locked-packages }}
+        APPLE_CI_JOBS: ${{ inputs.jobs }}
+        APPLE_CI_QUEUE: ${{ inputs.queue }}
+        APPSTORE_CERTIFICATES_FILE_BASE64: ${{ inputs.certificates-base64 }}
+        APPSTORE_CERTIFICATES_PASSWORD: ${{ inputs.certificates-password }}
+      run: exec bash "$GITHUB_ACTION_PATH/run.sh"
